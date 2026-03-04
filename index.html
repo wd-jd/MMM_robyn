@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Robyn MMM Interactive Platform (No-Install UI)</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; background: #fafafa; color:#222; }
+    h1 { margin-bottom: 8px; }
+    .card { background: white; border: 1px solid #ddd; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    label { font-size: 12px; color:#555; display:block; margin-bottom: 4px; }
+    select, input, textarea { width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 6px; }
+    .multiselect { min-height: 120px; }
+    .ok { color: #0a7f2e; }
+    .warn { color: #a15b00; }
+    button { padding: 10px 14px; border: none; border-radius: 6px; cursor: pointer; margin-right:8px; }
+    .primary { background: #1f6feb; color: white; }
+    .secondary { background: #eee; }
+    code, pre { background: #f4f4f4; padding: 8px; border-radius: 6px; overflow:auto; }
+  </style>
+</head>
+<body>
+  <h1>Robyn MMM Interactive Platform</h1>
+  <p>No-install browser UI to configure Robyn inputs and generate Robyn-compatible artifacts.</p>
+
+  <div class="card">
+    <h3>1) Upload CSV</h3>
+    <input type="file" id="csvFile" accept=".csv" />
+    <p id="uploadStatus" class="warn">No file loaded.</p>
+  </div>
+
+  <div class="card">
+    <h3>2) Configure Robyn Inputs</h3>
+    <div class="row">
+      <div>
+        <label>Date column</label>
+        <select id="dateVar"></select>
+      </div>
+      <div>
+        <label>Dependent variable (target)</label>
+        <select id="depVar"></select>
+      </div>
+      <div>
+        <label>Dependent variable type</label>
+        <select id="depVarType">
+          <option value="revenue">revenue</option>
+          <option value="conversion">conversion</option>
+        </select>
+      </div>
+      <div>
+        <label>Prophet country code</label>
+        <input id="prophetCountry" value="US" />
+      </div>
+      <div>
+        <label>Adstock</label>
+        <select id="adstock">
+          <option>geometric</option>
+          <option>weibull_cdf</option>
+          <option>weibull_pdf</option>
+        </select>
+      </div>
+      <div>
+        <label>Prophet components (Ctrl/Cmd + click for multi-select)</label>
+        <select id="prophetVars" class="multiselect" multiple>
+          <option selected>trend</option>
+          <option selected>season</option>
+          <option selected>holiday</option>
+          <option>weekday</option>
+          <option>monthly</option>
+        </select>
+      </div>
+      <div>
+        <label>Paid media spend columns</label>
+        <select id="paidMediaSpends" class="multiselect" multiple></select>
+      </div>
+      <div>
+        <label>Paid media exposure columns</label>
+        <select id="paidMediaVars" class="multiselect" multiple></select>
+      </div>
+      <div>
+        <label>Organic columns</label>
+        <select id="organicVars" class="multiselect" multiple></select>
+      </div>
+      <div>
+        <label>Context/control columns</label>
+        <select id="contextVars" class="multiselect" multiple></select>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>3) Training Controls</h3>
+    <div class="row">
+      <div><label>CPU cores</label><input id="cores" type="number" value="4" min="1" /></div>
+      <div><label>Iterations</label><input id="iterations" type="number" value="2000" min="500" step="500" /></div>
+      <div><label>Trials</label><input id="trials" type="number" value="5" min="1" /></div>
+      <div><label>Pareto fronts</label><input id="paretoFronts" type="number" value="3" min="1" /></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>4) Validate and Export</h3>
+    <p id="validation" class="warn">Upload CSV first.</p>
+    <button class="primary" id="downloadConfig">Download config JSON</button>
+    <button class="secondary" id="downloadR">Download Robyn R script</button>
+    <p id="resultHelp" class="warn">Config JSON only stores settings. To see modeling results, run the downloaded R script in an R+Robyn environment.</p>
+    <pre id="preview"></pre>
+  </div>
+
+  <div class="card">
+    <h3>5) Load run result status (optional)</h3>
+    <p>After running the exported <code>.R</code> script, upload <code>run_status.json</code> from the output folder.</p>
+    <input type="file" id="runStatusFile" accept=".json,application/json" />
+    <pre id="runStatusPreview">No run status loaded.</pre>
+  </div>
+
+<script>
+let csvName = "robyn_input.csv";
+let csvHeaders = [];
+
+function selectedValues(id) {
+  return Array.from(document.getElementById(id).selectedOptions).map(o => o.value);
+}
+
+function toRVector(values) {
+  if (!values.length) return 'c()';
+  return `c(${values.map(v => `"${v}"`).join(', ')})`;
+}
+
+function setOptions(selectId, values) {
+  const select = document.getElementById(selectId);
+  select.innerHTML = '';
+  values.forEach(v => {
+    const opt = document.createElement('option');
+    opt.value = v;
+    opt.textContent = v;
+    select.appendChild(opt);
+  });
+}
+
+function currentConfig() {
+  return {
+    date_var: document.getElementById('dateVar').value,
+    dep_var: document.getElementById('depVar').value,
+    dep_var_type: document.getElementById('depVarType').value,
+    paid_media_spends: selectedValues('paidMediaSpends'),
+    paid_media_vars: selectedValues('paidMediaVars'),
+    organic_vars: selectedValues('organicVars'),
+    context_vars: selectedValues('contextVars'),
+    prophet_vars: selectedValues('prophetVars'),
+    prophet_country: document.getElementById('prophetCountry').value,
+    adstock: document.getElementById('adstock').value,
+    cores: Number(document.getElementById('cores').value),
+    iterations: Number(document.getElementById('iterations').value),
+    trials: Number(document.getElementById('trials').value),
+    pareto_fronts: Number(document.getElementById('paretoFronts').value)
+  };
+}
+
+function generateRScript(config) {
+  const outputDir = `artifacts/${csvName.replace(/\.csv$/i, '')}_robyn_output`;
+  return `library(Robyn)\nlibrary(jsonlite)\n\ninput_df <- read.csv("${csvName}")\ndir.create("${outputDir}", showWarnings = FALSE, recursive = TRUE)\n\nInputCollect <- robyn_inputs(\n  dt_input = input_df,\n  dt_holidays = Robyn::dt_prophet_holidays,\n  date_var = "${config.date_var}",\n  dep_var = "${config.dep_var}",\n  dep_var_type = "${config.dep_var_type}",\n  prophet_vars = ${toRVector(config.prophet_vars)},\n  prophet_country = "${config.prophet_country}",\n  paid_media_vars = ${toRVector(config.paid_media_vars)},\n  paid_media_spends = ${toRVector(config.paid_media_spends)},\n  organic_vars = ${toRVector(config.organic_vars)},\n  context_vars = ${toRVector(config.context_vars)},\n  adstock = "${config.adstock}"\n)\n\nOutputModels <- robyn_run(\n  InputCollect = InputCollect,\n  cores = ${config.cores},\n  iterations = ${config.iterations},\n  trials = ${config.trials}\n)\n\nOutputCollect <- robyn_outputs(\n  InputCollect,\n  OutputModels,\n  pareto_fronts = ${config.pareto_fronts},\n  plot_folder = "${outputDir}",\n  export = TRUE\n)\n\nwrite_json(list(status = "ok", output_dir = "${outputDir}"), file.path("${outputDir}", "run_status.json"), auto_unbox = TRUE, pretty = TRUE)\n`;
+}
+
+function validate(config) {
+  const issues = [];
+  if (!config.date_var) issues.push('Date column is required.');
+  if (!config.dep_var) issues.push('Dependent variable is required.');
+  if (!config.paid_media_spends.length) issues.push('At least one paid media spend column is required.');
+  if (!config.paid_media_vars.length) issues.push('At least one paid media exposure column is required.');
+  if (config.paid_media_spends.length !== config.paid_media_vars.length) issues.push('Paid media spends and exposures must have same length.');
+  if (config.date_var && config.dep_var && config.date_var === config.dep_var) issues.push('Date and dependent variable should differ.');
+  return issues;
+}
+
+function download(filename, text, type) {
+  const blob = new Blob([text], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+
+function showResultHelp(configFilename, scriptFilename) {
+  const help = document.getElementById('resultHelp');
+  help.className = 'ok';
+  help.textContent = `Next step: run ${scriptFilename} with Rscript (same folder as your CSV). The model outputs (plots/tables) are written to the script\'s output folder, and run_status.json records status.`;
+}
+
+function parseRunStatusText(text) {
+  try {
+    const data = JSON.parse(text);
+    const status = data.status || 'unknown';
+    const outputDir = data.output_dir || '(not provided)';
+    return `Run status: ${status}\nOutput directory: ${outputDir}\n\nOpen the output directory to view Robyn charts and CSV exports.`;
+  } catch (err) {
+    return `Could not parse JSON: ${err}`;
+  }
+}
+
+function refreshValidationAndPreview() {
+  const cfg = currentConfig();
+  const issues = validate(cfg);
+  const node = document.getElementById('validation');
+  if (issues.length) {
+    node.className = 'warn';
+    node.textContent = issues.join(' ');
+  } else {
+    node.className = 'ok';
+    node.textContent = 'Configuration looks valid for Robyn.';
+  }
+  document.getElementById('preview').textContent = generateRScript(cfg);
+}
+
+document.getElementById('csvFile').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  csvName = file.name;
+  const text = await file.text();
+  const firstLine = (text.split(/\r?\n/)[0] || '').trim();
+  csvHeaders = firstLine.split(',').map(v => v.trim()).filter(Boolean);
+
+  ['dateVar', 'depVar', 'paidMediaSpends', 'paidMediaVars', 'organicVars', 'contextVars'].forEach(id => setOptions(id, csvHeaders));
+
+  document.getElementById('uploadStatus').className = 'ok';
+  document.getElementById('uploadStatus').textContent = `Loaded ${file.name} with ${csvHeaders.length} columns.`;
+  refreshValidationAndPreview();
+});
+
+['dateVar','depVar','depVarType','prophetCountry','adstock','prophetVars','paidMediaSpends','paidMediaVars','organicVars','contextVars','cores','iterations','trials','paretoFronts']
+  .forEach(id => document.getElementById(id).addEventListener('change', refreshValidationAndPreview));
+
+document.getElementById('downloadConfig').addEventListener('click', () => {
+  const cfg = currentConfig();
+  const configFilename = csvName.replace(/\.csv$/i, '_config.json');
+  const scriptFilename = csvName.replace(/\.csv$/i, '_robyn_run.R');
+  download(configFilename, JSON.stringify(cfg, null, 2), 'application/json');
+  showResultHelp(configFilename, scriptFilename);
+});
+
+document.getElementById('downloadR').addEventListener('click', () => {
+  const cfg = currentConfig();
+  const scriptFilename = csvName.replace(/\.csv$/i, '_robyn_run.R');
+  download(scriptFilename, generateRScript(cfg), 'text/x-r');
+  showResultHelp(csvName.replace(/\.csv$/i, '_config.json'), scriptFilename);
+});
+
+document.getElementById('runStatusFile').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  document.getElementById('runStatusPreview').textContent = parseRunStatusText(text);
+});
+</script>
+</body>
+</html>
