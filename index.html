@@ -104,7 +104,15 @@
     <p id="validation" class="warn">Upload CSV first.</p>
     <button class="primary" id="downloadConfig">Download config JSON</button>
     <button class="secondary" id="downloadR">Download Robyn R script</button>
+    <p id="resultHelp" class="warn">Config JSON only stores settings. To see modeling results, run the downloaded R script in an R+Robyn environment.</p>
     <pre id="preview"></pre>
+  </div>
+
+  <div class="card">
+    <h3>5) Load run result status (optional)</h3>
+    <p>After running the exported <code>.R</code> script, upload <code>run_status.json</code> from the output folder.</p>
+    <input type="file" id="runStatusFile" accept=".json,application/json" />
+    <pre id="runStatusPreview">No run status loaded.</pre>
   </div>
 
 <script>
@@ -176,6 +184,24 @@ function download(filename, text, type) {
   URL.revokeObjectURL(url);
 }
 
+
+function showResultHelp(configFilename, scriptFilename) {
+  const help = document.getElementById('resultHelp');
+  help.className = 'ok';
+  help.textContent = `Next step: run ${scriptFilename} with Rscript (same folder as your CSV). The model outputs (plots/tables) are written to the script\'s output folder, and run_status.json records status.`;
+}
+
+function parseRunStatusText(text) {
+  try {
+    const data = JSON.parse(text);
+    const status = data.status || 'unknown';
+    const outputDir = data.output_dir || '(not provided)';
+    return `Run status: ${status}\nOutput directory: ${outputDir}\n\nOpen the output directory to view Robyn charts and CSV exports.`;
+  } catch (err) {
+    return `Could not parse JSON: ${err}`;
+  }
+}
+
 function refreshValidationAndPreview() {
   const cfg = currentConfig();
   const issues = validate(cfg);
@@ -210,12 +236,24 @@ document.getElementById('csvFile').addEventListener('change', async (e) => {
 
 document.getElementById('downloadConfig').addEventListener('click', () => {
   const cfg = currentConfig();
-  download(csvName.replace(/\.csv$/i, '_config.json'), JSON.stringify(cfg, null, 2), 'application/json');
+  const configFilename = csvName.replace(/\.csv$/i, '_config.json');
+  const scriptFilename = csvName.replace(/\.csv$/i, '_robyn_run.R');
+  download(configFilename, JSON.stringify(cfg, null, 2), 'application/json');
+  showResultHelp(configFilename, scriptFilename);
 });
 
 document.getElementById('downloadR').addEventListener('click', () => {
   const cfg = currentConfig();
-  download(csvName.replace(/\.csv$/i, '_robyn_run.R'), generateRScript(cfg), 'text/x-r');
+  const scriptFilename = csvName.replace(/\.csv$/i, '_robyn_run.R');
+  download(scriptFilename, generateRScript(cfg), 'text/x-r');
+  showResultHelp(csvName.replace(/\.csv$/i, '_config.json'), scriptFilename);
+});
+
+document.getElementById('runStatusFile').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  document.getElementById('runStatusPreview').textContent = parseRunStatusText(text);
 });
 </script>
 </body>

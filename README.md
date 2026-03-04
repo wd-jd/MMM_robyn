@@ -25,6 +25,26 @@ Open:
     2. `robyn_run`
     3. `robyn_outputs`
 
+
+## After downloading config JSON: how to see results
+
+`*_config.json` is only your model configuration (input settings). It does **not** contain modeling outputs by itself.
+
+To see Robyn results:
+
+1. Download both files from the UI:
+   - `*_config.json`
+   - `*_robyn_run.R`
+2. Put your CSV in the same working folder.
+3. Run the R script in an environment with Robyn installed:
+
+```bash
+Rscript your_file_robyn_run.R
+```
+
+4. Open the generated output folder (`artifacts/<csv_name>_robyn_output`) to view exported charts and tables.
+5. Optional in this UI: upload the generated `run_status.json` in step 5 to confirm run status and output directory.
+
 ## Running the generated model
 
 The browser UI generates the artifacts. To run modeling and outputs exactly with Robyn, run the exported `.R` script in an environment with:
